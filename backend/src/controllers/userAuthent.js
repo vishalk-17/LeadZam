@@ -43,21 +43,24 @@ const register = async (req,res)=>{
 const login = async (req,res)=>{
 
     try{
-        const {emailId, password} = req.body;
+        const {emailId, password} = req.body || {};
 
         if(typeof emailId !== 'string' || !emailId.trim())
-            throw new Error("Invalid Credentials");
+            return res.status(401).json({ message:"Invalid email or password" });
         if(typeof password !== 'string' || !password)
-            throw new Error("Invalid Credentials");
+            return res.status(401).json({ message:"Invalid email or password" });
 
         const user = await User.findOne({emailId:emailId.trim().toLowerCase()});
         if(!user)
-            throw new Error("Invalid Credentials");
+            return res.status(401).json({ message:"Invalid email or password" });
 
         const match = await bcrypt.compare(password,user.password);
 
         if(!match)
-            throw new Error("Invalid Credentials");
+            return res.status(401).json({ message:"Invalid email or password" });
+
+        if(!process.env.JWT_KEY)
+            return res.status(503).json({ message:"Authentication is not configured" });
 
         const reply = {
             firstName: user.firstName,
@@ -68,13 +71,14 @@ const login = async (req,res)=>{
 
         const token =  jwt.sign({_id:user._id , tokenVersion:user.tokenVersion || 0},process.env.JWT_KEY,{expiresIn: 60*60});
         res.cookie('token',token,{httpOnly:true,secure:process.env.NODE_ENV === 'production',sameSite:'lax',maxAge: 60*60*1000});
-        res.status(201).json({
+        res.status(200).json({
             user:reply,
             message:"Loggin Successfully"
         })
     }
     catch(err){
-        res.status(401).send("Error: "+err);
+        console.error('Login request failed:', err.message);
+        res.status(500).json({ message:"Sign in is temporarily unavailable" });
     }
 }
 
