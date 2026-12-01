@@ -50,6 +50,8 @@ Open `http://localhost:5173/setup` to create a new organisation.
 - Template updates immediately affect all assigned users.
 - Assigned-only visibility is enforced by the backend.
 - Organisation owners can only manage resources in their organisation.
+- Organisation-scoped accounts with the `user` role are read-only: they can view leads when their template allows it, but cannot create, edit, delete, export, or manage team access.
+- Owners can also add roster-only employees with no login account; these entries can be assigned leads, and duplicate email addresses are allowed for roster records.
 
 ## Design notes
 - Reusable permission templates follow an RBAC approach: users receive permissions through an organisation-owned template rather than hardcoded job titles.

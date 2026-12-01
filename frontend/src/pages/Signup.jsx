@@ -46,7 +46,7 @@ export default function Signup() {
   ];
 
   return (
-    <main className="min-h-screen bg-[#f5f7fb] text-slate-900">
+    <main className="app-enter min-h-screen bg-[#f5f7fb] text-slate-900">
       <div className="grid min-h-screen lg:grid-cols-[1fr_1fr]">
         <section className="relative hidden overflow-hidden bg-[#101735] px-12 py-10 text-white lg:flex lg:flex-col lg:justify-between xl:px-20">
           <div className="absolute -right-40 -top-32 h-[26rem] w-[26rem] rounded-full bg-violet-500/20 blur-3xl" />

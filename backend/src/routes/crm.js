@@ -5,12 +5,15 @@ const User = require('../models/user');
 const Organisation = require('../models/organisation');
 const PermissionTemplate = require('../models/permissionTemplate');
 const Lead = require('../models/lead');
+const TeamRosterMember = require('../models/teamRosterMember');
 const userMiddleware = require('../middleware/userMiddleware');
+const { hasCrmPermission } = require('../utils/crmPermissions');
 
 const router = express.Router();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const permissionKeys = ['viewLeads', 'createLeads', 'editLeads', 'deleteLeads', 'exportLeads'];
+const leadStatuses = ['new', 'contacted', 'qualified', 'converted', 'lost'];
 
 const isValidPermissionPatch = (permissions) => permissions && typeof permissions === 'object' &&
   Object.entries(permissions).every(([key, value]) => permissionKeys.includes(key) && typeof value === 'boolean');
@@ -23,6 +26,40 @@ const serialiseUser = (user) => ({
   organisation: user.organisation,
   permissionTemplate: user.permissionTemplate
 });
+
+const serialiseTemplateForRole = (template, role) => {
+  if (!template) return null;
+  const serialised = template.toObject();
+  if (role === 'user') {
+    serialised.permissions = {
+      ...serialised.permissions,
+      createLeads: false,
+      editLeads: false,
+      deleteLeads: false,
+      exportLeads: false
+    };
+  }
+  return serialised;
+};
+
+const resolveLeadAssignee = async (value, organisation) => {
+  if (value === undefined || value === null || value === '') {
+    return { assignedTo: null, assignedRoster: null };
+  }
+  if (typeof value !== 'string') return null;
+
+  if (value.startsWith('roster:')) {
+    const rosterId = value.slice('roster:'.length);
+    if (!rosterId) return null;
+    const member = await TeamRosterMember.findOne({ _id: rosterId, organisation });
+    return member ? { assignedTo: null, assignedRoster: member._id } : null;
+  }
+
+  const accountId = value.startsWith('account:') ? value.slice('account:'.length) : value;
+  if (!accountId) return null;
+  const member = await User.findOne({ _id: accountId, organisation });
+  return member ? { assignedTo: member._id, assignedRoster: null } : null;
+};
 
 const ownerOnly = (req, res, next) => {
   if (!['owner', 'admin'].includes(req.result.role)) {
@@ -44,7 +81,7 @@ const loadTemplate = async (req, res, next) => {
 };
 
 const requirePermission = (permission) => (req, res, next) => {
-  if (req.permissions?.[permission]) return next();
+  if (hasCrmPermission(req.result.role, req.permissions, permission)) return next();
   return res.status(403).json({ message: `Permission denied: ${permission}` });
 };
 
@@ -115,20 +152,72 @@ router.get('/me', async (req, res) => {
   res.json({
     user: serialiseUser(user),
     organisation: user.organisation,
-    template: user.permissionTemplate
+    template: serialiseTemplateForRole(user.permissionTemplate, user.role)
   });
 });
 
 router.get('/members', ownerOnly, async (req, res) => {
-  const users = await User.find({ organisation: req.result.organisation }).populate('permissionTemplate');
-  res.json(users.map(serialiseUser));
+  const [users, rosterMembers] = await Promise.all([
+    User.find({ organisation: req.result.organisation }).populate('permissionTemplate'),
+    TeamRosterMember.find({ organisation: req.result.organisation }).sort({ createdAt: -1 })
+  ]);
+  res.json([
+    ...users.map((user) => ({ ...serialiseUser(user), memberType: 'account' })),
+    ...rosterMembers.map((member) => ({
+      _id: member._id,
+      firstName: member.firstName,
+      emailId: member.emailId,
+      role: 'roster',
+      organisation: member.organisation,
+      permissionTemplate: null,
+      memberType: 'roster'
+    }))
+  ]);
+});
+
+router.post('/roster', ownerOnly, async (req, res) => {
+  const { firstName, emailId } = req.body || {};
+  if (typeof firstName !== 'string' || firstName.trim().length < 2 ||
+      typeof emailId !== 'string' || !emailPattern.test(emailId.trim())) {
+    return res.status(400).json({ message: 'Enter a name and valid email address' });
+  }
+  const member = await TeamRosterMember.create({
+    organisation: req.result.organisation,
+    firstName: firstName.trim(),
+    emailId: emailId.trim().toLowerCase(),
+    createdBy: req.result._id
+  });
+  res.status(201).json({
+    _id: member._id,
+    firstName: member.firstName,
+    emailId: member.emailId,
+    role: 'roster',
+    organisation: member.organisation,
+    permissionTemplate: null,
+    memberType: 'roster'
+  });
+});
+
+router.delete('/roster/:id', ownerOnly, async (req, res) => {
+  const member = await TeamRosterMember.findOne({
+    _id: req.params.id,
+    organisation: req.result.organisation
+  });
+  if (!member) return res.status(404).json({ message: 'Roster employee not found' });
+
+  await Lead.updateMany(
+    { organisation: req.result.organisation, assignedRoster: member._id },
+    { $set: { assignedRoster: null } }
+  );
+  await member.deleteOne();
+  res.json({ message: 'Roster employee removed; assigned leads are now unassigned' });
 });
 
 router.delete('/members/:id', ownerOnly, async (req, res) => {
   const member = await User.findOne({
     _id: req.params.id,
     organisation: req.result.organisation,
-    role: 'employee'
+    role: { $in: ['employee', 'user'] }
   });
   if (!member) return res.status(404).json({ message: 'Team member not found' });
 
@@ -139,7 +228,7 @@ router.delete('/members/:id', ownerOnly, async (req, res) => {
   const deletedMember = await User.findOneAndDelete({
     _id: member._id,
     organisation: req.result.organisation,
-    role: 'employee'
+    role: { $in: ['employee', 'user'] }
   });
   if (!deletedMember) return res.status(404).json({ message: 'Team member not found' });
 
@@ -148,12 +237,17 @@ router.delete('/members/:id', ownerOnly, async (req, res) => {
 
 router.post('/members', ownerOnly, async (req, res) => {
   const { firstName, emailId, password, templateId } = req.body;
+  const memberRole = req.body.role || 'employee';
   if (typeof firstName !== 'string' || firstName.trim().length < 2 ||
-      typeof emailId !== 'string' || !emailPattern.test(emailId.trim())) {
-    return res.status(400).json({ message: 'Enter a name and valid email address' });
+      typeof emailId !== 'string' || !emailPattern.test(emailId.trim()) ||
+      !['employee', 'user'].includes(memberRole)) {
+    return res.status(400).json({ message: 'Enter a name, valid email address and supported member role' });
   }
   const template = await PermissionTemplate.findOne({ _id: templateId, organisation: req.result.organisation });
   if (!template) return res.status(400).json({ message: 'Valid permission template required' });
+  if (memberRole === 'user' && !template.permissions.viewLeads) {
+    return res.status(400).json({ message: 'A read-only user needs a template with lead viewing enabled' });
+  }
   const normalisedEmail = emailId.trim().toLowerCase();
   const existingUser = await User.findOne({ emailId: normalisedEmail });
   let member;
@@ -165,7 +259,7 @@ router.post('/members', ownerOnly, async (req, res) => {
 
     member = await User.findOneAndUpdate(
       { _id: existingUser._id, organisation: null, role: 'user' },
-      { $set: { role: 'employee', organisation: req.result.organisation, permissionTemplate: template._id } },
+      { $set: { role: memberRole, organisation: req.result.organisation, permissionTemplate: template._id } },
       { new: true, runValidators: true }
     );
     if (!member) {
@@ -180,13 +274,37 @@ router.post('/members', ownerOnly, async (req, res) => {
         firstName: firstName.trim(),
         emailId: normalisedEmail,
         password: await bcrypt.hash(password, 10),
-        role: 'employee',
+        role: memberRole,
         organisation: req.result.organisation,
         permissionTemplate: template._id
       });
     } catch (error) {
-      if (error.code === 11000) {
-        return res.status(409).json({ message: 'This email was just registered. Try adding it again without a new-account password.' });
+      const emailConflict = error.code === 11000 &&
+        (error.keyPattern?.emailId || error.keyValue?.emailId);
+      if (emailConflict) {
+        const concurrentUser = await User.findOne({ emailId: normalisedEmail });
+        if (!concurrentUser) throw error;
+
+        if (!concurrentUser.organisation && concurrentUser.role === 'user') {
+          member = await User.findOneAndUpdate(
+            { _id: concurrentUser._id, organisation: null, role: 'user' },
+            { $set: { role: memberRole, organisation: req.result.organisation, permissionTemplate: template._id } },
+            { new: true, runValidators: true }
+          );
+          if (member) return res.status(201).json(serialiseUser(member));
+        } else if (String(concurrentUser.organisation) === String(req.result.organisation) &&
+                   concurrentUser.role === memberRole) {
+          return res.status(200).json(serialiseUser(concurrentUser));
+        } else {
+          return res.status(409).json({ message: 'This email already belongs to an account attached to an organisation' });
+        }
+
+        const linkedUser = await User.findById(concurrentUser._id);
+        if (linkedUser && String(linkedUser.organisation) === String(req.result.organisation) &&
+            linkedUser.role === memberRole) {
+          return res.status(200).json(serialiseUser(linkedUser));
+        }
+        return res.status(409).json({ message: 'This account has already been added to an organisation' });
       }
       throw error;
     }
@@ -233,6 +351,9 @@ router.patch('/members/:id/template', ownerOnly, async (req, res) => {
   const member = await User.findOne({ _id: req.params.id, organisation: req.result.organisation });
   const template = await PermissionTemplate.findOne({ _id: req.body.templateId, organisation: req.result.organisation });
   if (!member || !template) return res.status(404).json({ message: 'Member or template not found' });
+  if (member.role === 'user' && !template.permissions.viewLeads) {
+    return res.status(400).json({ message: 'A read-only user needs a template with lead viewing enabled' });
+  }
   member.permissionTemplate = template._id;
   await member.save();
   res.json(serialiseUser(member));
@@ -271,10 +392,21 @@ router.get('/leads', loadTemplate, requirePermission('viewLeads'), async (req, r
     const search = new RegExp(escapeRegex(String(req.query.search).slice(0, 100)), 'i');
     query.$or = [{ name: search }, { email: search }, { company: search }, { phone: search }];
   }
+  if (req.query.status) {
+    if (!leadStatuses.includes(String(req.query.status))) {
+      return res.status(400).json({ message: 'Invalid lead status filter' });
+    }
+    query.status = String(req.query.status);
+  }
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
   const [leads, total] = await Promise.all([
-    Lead.find(query).populate('assignedTo', 'firstName emailId').sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+    Lead.find(query)
+      .populate('assignedTo', 'firstName emailId')
+      .populate('assignedRoster', 'firstName emailId')
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
     Lead.countDocuments(query)
   ]);
   res.json({ leads, page, limit, total });
@@ -285,10 +417,8 @@ router.post('/leads', loadTemplate, requirePermission('createLeads'), async (req
   if (typeof name !== 'string' || !name.trim() || typeof email !== 'string' || !emailPattern.test(email.trim())) {
     return res.status(400).json({ message: 'A lead name and valid email are required' });
   }
-  if (req.body.assignedTo) {
-    const assignee = await User.findOne({ _id: req.body.assignedTo, organisation: req.result.organisation });
-    if (!assignee) return res.status(400).json({ message: 'Assignee must belong to this organisation' });
-  }
+  const assignee = await resolveLeadAssignee(req.body.assignedTo, req.result.organisation);
+  if (!assignee) return res.status(400).json({ message: 'Assignee must belong to this organisation' });
   const lead = await Lead.create({
     organisation: req.result.organisation,
     name: name.trim(),
@@ -296,7 +426,7 @@ router.post('/leads', loadTemplate, requirePermission('createLeads'), async (req
     phone: req.body.phone,
     company: req.body.company,
     status: req.body.status,
-    assignedTo: req.body.assignedTo || null,
+    ...assignee,
     createdBy: req.result._id
   });
   res.status(201).json(lead);
@@ -308,8 +438,9 @@ router.patch('/leads/:id', loadTemplate, requirePermission('editLeads'), async (
   if (req.leadVisibility === 'assigned' && String(lead.assignedTo) !== String(req.result._id)) {
     return res.status(403).json({ message: 'Lead is not assigned to you' });
   }
-  if (req.body.assignedTo) {
-    const assignee = await User.findOne({ _id: req.body.assignedTo, organisation: req.result.organisation });
+  let assignee;
+  if (req.body.assignedTo !== undefined) {
+    assignee = await resolveLeadAssignee(req.body.assignedTo, req.result.organisation);
     if (!assignee) return res.status(400).json({ message: 'Invalid assignee' });
   }
   if (req.body.name !== undefined && (typeof req.body.name !== 'string' || !req.body.name.trim())) {
@@ -318,12 +449,16 @@ router.patch('/leads/:id', loadTemplate, requirePermission('editLeads'), async (
   if (req.body.email !== undefined && (typeof req.body.email !== 'string' || !emailPattern.test(req.body.email.trim()))) {
     return res.status(400).json({ message: 'Enter a valid email' });
   }
-  if (req.body.status !== undefined && !['new', 'contacted', 'qualified', 'converted', 'lost'].includes(req.body.status)) {
+  if (req.body.status !== undefined && !leadStatuses.includes(req.body.status)) {
     return res.status(400).json({ message: 'Invalid lead status' });
   }
-  ['name', 'email', 'phone', 'company', 'status', 'assignedTo'].forEach((key) => {
+  ['name', 'email', 'phone', 'company', 'status'].forEach((key) => {
     if (req.body[key] !== undefined) lead[key] = key === 'name' || key === 'email' ? req.body[key].trim() : req.body[key];
   });
+  if (assignee) {
+    lead.assignedTo = assignee.assignedTo;
+    lead.assignedRoster = assignee.assignedRoster;
+  }
   await lead.save();
   res.json(lead);
 });
@@ -340,14 +475,23 @@ router.delete('/leads/:id', loadTemplate, requirePermission('deleteLeads'), asyn
 router.get('/leads/export/csv', loadTemplate, requirePermission('exportLeads'), async (req, res) => {
   const query = { organisation: req.result.organisation };
   if (req.leadVisibility === 'assigned') query.assignedTo = req.result._id;
-  const leads = await Lead.find(query).populate('assignedTo', 'firstName emailId');
+  const leads = await Lead.find(query)
+    .populate('assignedTo', 'firstName emailId')
+    .populate('assignedRoster', 'firstName emailId');
   const csvEscape = (value) => {
     const safeValue = String(value ?? '').replace(/^[\s\u0000-\u001f]*([=+\-@])/, "'$1");
     return `"${safeValue.replace(/"/g, '""')}"`;
   };
   const rows = [
     ['Name', 'Email', 'Phone', 'Company', 'Status', 'Assigned To'].join(','),
-    ...leads.map((lead) => [lead.name, lead.email, lead.phone, lead.company, lead.status, lead.assignedTo?.emailId || ''].map(csvEscape).join(','))
+    ...leads.map((lead) => [
+      lead.name,
+      lead.email,
+      lead.phone,
+      lead.company,
+      lead.status,
+      lead.assignedTo?.emailId || lead.assignedRoster?.emailId || ''
+    ].map(csvEscape).join(','))
   ];
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="leads.csv"');

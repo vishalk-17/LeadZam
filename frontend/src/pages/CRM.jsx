@@ -6,6 +6,11 @@ import { logoutUser } from "../authSlice";
 
 const emptyLead = { name: "", email: "", phone: "", company: "", status: "new", assignedTo: "" };
 
+const getLeadAssigneeLabel = (lead) => {
+  if (lead.assignedRoster) return `${lead.assignedRoster.firstName} (no login)`;
+  return lead.assignedTo?.firstName || "";
+};
+
 const formatTimeAgo = (date) => {
   if (!date) return "Recently";
   const minutes = Math.floor((Date.now() - new Date(date).getTime()) / 60000);
@@ -30,6 +35,7 @@ export default function CRM() {
   const [templates, setTemplates] = useState([]);
   const [members, setMembers] = useState([]);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [leadForm, setLeadForm] = useState(emptyLead);
   const [isLeadFormOpen, setIsLeadFormOpen] = useState(false);
   const [editingLeadId, setEditingLeadId] = useState(null);
@@ -42,15 +48,19 @@ export default function CRM() {
   });
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [isAddingMember, setIsAddingMember] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const isManager = me?.user?.role === "owner" || me?.user?.role === "admin";
+  const memberTemplates = memberForm.role === "user"
+    ? templates.filter((template) => template.permissions?.viewLeads)
+    : memberForm.role === "roster" ? [] : templates;
 
   const load = useCallback(async () => {
     try {
       const meResult = await axiosClient.get("/crm/me");
       setMe(meResult.data);
       const [leadResult, statsResult, recentResult] = await Promise.all([
-        axiosClient.get("/crm/leads", { params: { search, page, limit: 10 } }),
+        axiosClient.get("/crm/leads", { params: { search, page, limit: 10, status: statusFilter || undefined } }),
         axiosClient.get("/crm/stats"),
         axiosClient.get("/crm/leads", { params: { page: 1, limit: 4 } })
       ]);
@@ -71,10 +81,10 @@ export default function CRM() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, search]);
+  }, [page, search, statusFilter]);
   useEffect(() => {
     setPage(1);
-  }, [search]);
+  }, [search, statusFilter]);
   useEffect(() => {
     const timer = setTimeout(() => load(), 300);
     return () => clearTimeout(timer);
@@ -107,7 +117,9 @@ export default function CRM() {
       phone: lead.phone || "",
       company: lead.company || "",
       status: lead.status,
-      assignedTo: lead.assignedTo?._id || ""
+      assignedTo: lead.assignedRoster
+        ? `roster:${lead.assignedRoster._id}`
+        : lead.assignedTo?._id ? `account:${lead.assignedTo._id}` : ""
     });
     setError("");
   };
@@ -144,22 +156,33 @@ export default function CRM() {
     event.preventDefault();
     setError("");
     setSuccess("");
+    setIsAddingMember(true);
     try {
-      await axiosClient.post("/crm/members", memberForm);
+      if (memberForm.role === "roster") {
+        await axiosClient.post("/crm/roster", { firstName: memberForm.firstName, emailId: memberForm.emailId });
+      } else {
+        await axiosClient.post("/crm/members", memberForm);
+      }
       setMemberForm({ firstName: "", emailId: "", password: "", role: "employee", templateId: "" });
-      setSuccess("Team member added successfully.");
+      setSuccess(memberForm.role === "roster" ? "Roster employee added successfully. This entry cannot log in." : "Team member added successfully.");
       await load();
     } catch (err) {
       setError(err.response?.data?.message || "Could not create member");
       setSuccess("");
+    } finally {
+      setIsAddingMember(false);
     }
   };
 
   const deleteMember = async (member) => {
-    if (!window.confirm(`Permanently delete ${member.firstName}'s account and linked submissions? Their assigned leads will be kept and unassigned.`)) return;
+    const isRoster = member.memberType === "roster";
+    const confirmation = isRoster
+      ? `Remove ${member.firstName} from the team roster? Their assigned leads will be kept and unassigned.`
+      : `Permanently delete ${member.firstName}'s account and linked submissions? Their assigned leads will be kept and unassigned.`;
+    if (!window.confirm(confirmation)) return;
     setError("");
     try {
-      await axiosClient.delete(`/crm/members/${member._id}`);
+      await axiosClient.delete(isRoster ? `/crm/roster/${member._id}` : `/crm/members/${member._id}`);
       await load();
     } catch (err) {
       setError(err.response?.data?.message || "Could not delete team member");
@@ -193,11 +216,11 @@ export default function CRM() {
     { label: "Total leads", value: leadStats.total, hint: "Visible to your role", icon: Users, tone: "blue" },
     { label: "New leads", value: leadStats.new, hint: "Ready for follow-up", icon: CirclePlus, tone: "violet" },
     { label: "This month", value: leadStats.thisMonth, hint: "Leads created this month", icon: CalendarDays, tone: "emerald" },
-    { label: "Team members", value: isManager ? members.filter((member) => member.role === "employee").length : "—", hint: "In your organisation", icon: ShieldCheck, tone: "amber" }
+    { label: "Team members", value: isManager ? members.filter((member) => member.memberType === "roster" || ["employee", "user"].includes(member.role)).length : "—", hint: "In your organisation", icon: ShieldCheck, tone: "amber" }
   ];
 
   return (
-    <div className="min-h-screen bg-[#f3f6fc] text-slate-900">
+    <div className="app-enter min-h-screen bg-[#f3f6fc] text-slate-900">
       <aside className="fixed inset-y-0 left-0 z-10 hidden w-64 flex-col bg-[#101b3a] px-4 py-6 text-white lg:flex">
         <div className="mb-8 flex items-center gap-3 px-2">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white shadow-lg shadow-blue-950/30"><BarChart3 size={24} /></div>
@@ -283,7 +306,7 @@ export default function CRM() {
                     {["name", "email", "phone", "company"].map((field) => (
                       <input key={field} required={field === "name" || field === "email"} type={field === "email" ? "email" : "text"} value={leadForm[field]} onChange={(e) => setLeadForm({ ...leadForm, [field]: e.target.value })} placeholder={field[0].toUpperCase() + field.slice(1)} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-50" />
                     ))}
-                    {isManager && <select value={leadForm.assignedTo} onChange={(e) => setLeadForm({ ...leadForm, assignedTo: e.target.value })} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400"><option value="">Unassigned</option>{members.map((member) => <option key={member._id} value={member._id}>{member.firstName}</option>)}</select>}
+                    {isManager && <select value={leadForm.assignedTo} onChange={(e) => setLeadForm({ ...leadForm, assignedTo: e.target.value })} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400"><option value="">Unassigned</option>{members.map((member) => <option key={`${member.memberType}:${member._id}`} value={member.memberType === "roster" ? `roster:${member._id}` : `account:${member._id}`}>{member.firstName}{member.memberType === "roster" ? " (no login)" : ""}</option>)}</select>}
                     <button className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700">Create lead</button>
                   </div>
                 </form>
@@ -291,8 +314,16 @@ export default function CRM() {
 
               <section id="lead-management" className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_3px_12px_rgba(15,23,42,.04)]">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-                  <div><h3 className="font-semibold">Lead Management</h3><p className="mt-0.5 text-xs text-slate-400">{totalLeads} records available to you</p></div>
+                  <div><h3 className="font-semibold">Lead Management</h3><p className="mt-0.5 text-xs text-slate-400">{totalLeads} records available to you{statusFilter ? ` · ${statusFilter}` : ""}</p></div>
                   <div className="flex gap-2">
+                    <select aria-label="Filter leads by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50">
+                      <option value="">All statuses</option>
+                      <option value="new">New</option>
+                      <option value="contacted">Contacted</option>
+                      <option value="qualified">Qualified</option>
+                      <option value="converted">Converted</option>
+                      <option value="lost">Lost</option>
+                    </select>
                     {me?.template?.permissions?.createLeads && <button onClick={() => setIsLeadFormOpen((open) => !open)} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"><CirclePlus size={15} /> Add lead</button>}
                     {me?.template?.permissions?.exportLeads && <button onClick={exportCsv} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"><ArrowDownToLine size={15} /> Export CSV</button>}
                   </div>
@@ -312,7 +343,7 @@ export default function CRM() {
                               <td><input aria-label="Lead phone" value={editLeadForm.phone} onChange={(event) => setEditLeadForm({ ...editLeadForm, phone: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm" /></td>
                               <td><input aria-label="Lead company" value={editLeadForm.company} onChange={(event) => setEditLeadForm({ ...editLeadForm, company: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm" /></td>
                               <td><select aria-label="Lead status" value={editLeadForm.status} onChange={(event) => setEditLeadForm({ ...editLeadForm, status: event.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="converted">Converted</option><option value="lost">Lost</option></select></td>
-                              <td>{isManager ? <select aria-label="Assign lead" value={editLeadForm.assignedTo} onChange={(event) => setEditLeadForm({ ...editLeadForm, assignedTo: event.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"><option value="">Unassigned</option>{members.map((member) => <option key={member._id} value={member._id}>{member.firstName}</option>)}</select> : lead.assignedTo?.firstName || <span className="text-slate-400">Unassigned</span>}</td>
+                              <td>{isManager ? <select aria-label="Assign lead" value={editLeadForm.assignedTo} onChange={(event) => setEditLeadForm({ ...editLeadForm, assignedTo: event.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"><option value="">Unassigned</option>{members.map((member) => <option key={`${member.memberType}:${member._id}`} value={member.memberType === "roster" ? `roster:${member._id}` : `account:${member._id}`}>{member.firstName}{member.memberType === "roster" ? " (no login)" : ""}</option>)}</select> : getLeadAssigneeLabel(lead) || <span className="text-slate-400">Unassigned</span>}</td>
                               <td className="space-x-1 pr-5 text-right">
                                 <button onClick={saveLeadChanges} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-50">Save</button>
                                 <button onClick={() => setEditingLeadId(null)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100">Cancel</button>
@@ -324,7 +355,7 @@ export default function CRM() {
                               <td className="text-slate-600">{lead.phone || "—"}</td>
                               <td className="text-slate-600">{lead.company || "—"}</td>
                               <td><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${lead.status === "qualified" || lead.status === "converted" ? "bg-emerald-50 text-emerald-700" : lead.status === "contacted" ? "bg-blue-50 text-blue-700" : lead.status === "lost" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>{lead.status}</span></td>
-                              <td className="text-slate-600">{lead.assignedTo?.firstName || <span className="text-slate-400">Unassigned</span>}</td>
+                              <td className="text-slate-600">{getLeadAssigneeLabel(lead) || <span className="text-slate-400">Unassigned</span>}</td>
                               <td className="space-x-1 pr-5 text-right">
                                 {me?.template?.permissions?.editLeads && <button onClick={() => startEditingLead(lead)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-50">Edit</button>}
                                 {me?.template?.permissions?.deleteLeads && <button onClick={() => deleteLead(lead._id)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50">Delete</button>}
@@ -383,11 +414,15 @@ export default function CRM() {
                         { label: "Qualified", value: leadStats.qualified, color: "bg-violet-500" },
                         { label: "Converted", value: leadStats.converted, color: "bg-emerald-500" },
                         { label: "Lost", value: leadStats.lost, color: "bg-rose-400" }
-                      ].map(({ label, value, color }) => (
-                        <div key={label}>
+                        ].map(({ label, value, color }) => (
+                          <button key={label} type="button" onClick={() => {
+                            setStatusFilter(label.toLowerCase());
+                            setPage(1);
+                            document.getElementById("lead-management")?.scrollIntoView({ behavior: "smooth" });
+                          }} className="rounded-lg text-left transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
                           <div className="mb-1.5 flex justify-between text-xs"><span className="text-slate-600">{label}</span><span className="font-semibold text-slate-700">{value}</span></div>
                           <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${color}`} style={{ width: `${leadStats.total ? Math.min(100, (value / leadStats.total) * 100) : 0}%` }} /></div>
-                        </div>
+                          </button>
                       ))}
                     </div>
                     <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3 text-xs"><span className="text-slate-500">Total visible leads</span><span className="font-bold text-slate-800">{leadStats.total}</span></div>
@@ -433,18 +468,36 @@ export default function CRM() {
 
         {tab === "members" && isManager && (
           <section className="space-y-5">
-            <p className="text-sm text-slate-500">An existing account with no organisation can be added without changing its name or password. Accounts already linked to another organisation cannot be added here. Set a password only when creating a new account.</p>
+            <p className="text-sm text-slate-500">Login accounts need a unique email. Unassigned accounts can be linked without changing their password; accounts linked elsewhere cannot. Roster employees have no login, may share email addresses, and can still be assigned leads. The User role can view leads but cannot create, edit, delete or export them.</p>
             {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{success}</div>}
             <form onSubmit={createMember} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.03)] md:grid-cols-2 xl:grid-cols-5">
               <input required value={memberForm.firstName} onChange={(e) => setMemberForm({ ...memberForm, firstName: e.target.value })} placeholder="Full name" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />
               <input required type="email" value={memberForm.emailId} onChange={(e) => setMemberForm({ ...memberForm, emailId: e.target.value })} placeholder="Email address" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />
-              <input type="password" value={memberForm.password} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} placeholder="Password (new account)" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />
-              <select required value={memberForm.templateId} onChange={(e) => setMemberForm({ ...memberForm, templateId: e.target.value })} className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm"><option value="">Choose template</option>{templates.map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}</select>
-              <button className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700">Add employee</button>
+              <select aria-label="Account role" value={memberForm.role} onChange={(e) => {
+                const role = e.target.value;
+                const available = role === "user"
+                  ? templates.filter((template) => template.permissions?.viewLeads)
+                  : role === "roster" ? [] : templates;
+                setMemberForm((current) => ({
+                  ...current,
+                  role,
+                  templateId: available.some((template) => template._id === current.templateId) ? current.templateId : ""
+                }));
+              }} className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm"><option value="employee">Employee (login)</option><option value="user">User (view-only login)</option><option value="roster">Employee (no login)</option></select>
+              {memberForm.role !== "roster" && <input type="password" value={memberForm.password} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} placeholder="Password (new account)" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />}
+              {memberForm.role !== "roster" && <select required value={memberForm.templateId} onChange={(e) => setMemberForm({ ...memberForm, templateId: e.target.value })} className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm"><option value="">Choose template</option>{memberTemplates.map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}</select>}
+              {memberForm.role === "user" && !memberTemplates.length && <p className="text-xs text-amber-700 md:col-span-2 xl:col-span-5">Create a permission template with View leads enabled before adding a view-only user.</p>}
+              <button disabled={isAddingMember} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60">{isAddingMember ? "Adding…" : memberForm.role === "roster" ? "Add roster employee" : `Add ${memberForm.role === "user" ? "user" : "employee"}`}</button>
             </form>
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-[0_2px_8px_rgba(15,23,42,.03)]">
             <table className="w-full min-w-[750px] text-left text-sm"><thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><tr><th className="px-5 py-3.5">Employee</th><th>Email</th><th>Role</th><th>Permission template</th><th>Actions</th></tr></thead><tbody>
-              {members.map((member) => <tr key={member._id} className="border-t border-slate-100 hover:bg-slate-50/60"><td className="px-5 py-4 font-medium">{member.firstName}</td><td className="text-slate-500">{member.emailId}</td><td><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs capitalize text-slate-600">{member.role}</span></td><td><select value={member.permissionTemplate?._id || member.permissionTemplate || ""} onChange={(e) => assignTemplate(member._id, e.target.value)} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">{templates.map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}</select></td><td>{member.role === "employee" && <button onClick={() => deleteMember(member)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50">Delete</button>}</td></tr>)}
+              {members.map((member) => <tr key={`${member.memberType}:${member._id}`} className="border-t border-slate-100 hover:bg-slate-50/60">
+                <td className="px-5 py-4 font-medium">{member.firstName}</td>
+                <td className="text-slate-500">{member.emailId}</td>
+                <td><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs capitalize text-slate-600">{member.memberType === "roster" ? "employee · no login" : member.role === "user" ? "user · view-only" : member.role}</span></td>
+                <td>{member.memberType === "roster" ? <span className="text-slate-400">—</span> : <select value={member.permissionTemplate?._id || member.permissionTemplate || ""} onChange={(e) => assignTemplate(member._id, e.target.value)} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">{(member.role === "user" ? templates.filter((template) => template.permissions?.viewLeads) : templates).map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}</select>}</td>
+                <td>{member.memberType === "roster" || ["employee", "user"].includes(member.role) ? <button onClick={() => deleteMember(member)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50">Delete</button> : null}</td>
+              </tr>)}
             </tbody></table>
             </div>
           </section>

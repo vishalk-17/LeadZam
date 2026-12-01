@@ -8,9 +8,11 @@ const leadSchema = new mongoose.Schema({
   company: { type: String, default: '' },
   status: { type: String, enum: ['new', 'contacted', 'qualified', 'converted', 'lost'], default: 'new' },
   assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'user', default: null },
+  assignedRoster: { type: mongoose.Schema.Types.ObjectId, ref: 'TeamRosterMember', default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'user', required: true }
 }, { timestamps: true });
 
 leadSchema.index({ organisation: 1, assignedTo: 1 });
+leadSchema.index({ organisation: 1, assignedRoster: 1 });
 
 module.exports = mongoose.model('Lead', leadSchema);
