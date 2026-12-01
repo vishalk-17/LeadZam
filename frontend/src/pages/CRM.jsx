@@ -41,6 +41,7 @@ export default function CRM() {
     permissions: { viewLeads: true, createLeads: false, editLeads: false, deleteLeads: false, exportLeads: false }
   });
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const isManager = me?.user?.role === "owner" || me?.user?.role === "admin";
 
@@ -141,11 +142,17 @@ export default function CRM() {
 
   const createMember = async (event) => {
     event.preventDefault();
+    setError("");
+    setSuccess("");
     try {
       await axiosClient.post("/crm/members", memberForm);
       setMemberForm({ firstName: "", emailId: "", password: "", role: "employee", templateId: "" });
+      setSuccess("Team member added successfully.");
       await load();
-    } catch (err) { setError(err.response?.data?.message || "Could not create member"); }
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not create member");
+      setSuccess("");
+    }
   };
 
   const deleteMember = async (member) => {
@@ -427,6 +434,7 @@ export default function CRM() {
         {tab === "members" && isManager && (
           <section className="space-y-5">
             <p className="text-sm text-slate-500">An existing account with no organisation can be added without changing its name or password. Accounts already linked to another organisation cannot be added here. Set a password only when creating a new account.</p>
+            {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{success}</div>}
             <form onSubmit={createMember} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.03)] md:grid-cols-2 xl:grid-cols-5">
               <input required value={memberForm.firstName} onChange={(e) => setMemberForm({ ...memberForm, firstName: e.target.value })} placeholder="Full name" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />
               <input required type="email" value={memberForm.emailId} onChange={(e) => setMemberForm({ ...memberForm, emailId: e.target.value })} placeholder="Email address" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />

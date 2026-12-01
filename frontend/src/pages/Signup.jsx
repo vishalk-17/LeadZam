@@ -13,19 +13,26 @@ export default function Signup() {
   const [form, setForm] = useState(initialForm);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [accountExists, setAccountExists] = useState(false);
 
   const updateField = (event) => setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
 
   const submit = async (event) => {
     event.preventDefault();
     setError("");
+    setAccountExists(false);
     setLoading(true);
     try {
       await axiosClient.post("/crm/bootstrap", form);
       await dispatch(checkAuth()).unwrap();
       navigate("/", { replace: true });
     } catch (requestError) {
-      setError(requestError.response?.data?.message || requestError.message || "Could not create your organisation.");
+      if (requestError.response?.status === 409) {
+        setAccountExists(true);
+        setError("This email already has an account. Sign in with that account, or use a different email to create another organisation.");
+      } else {
+        setError(requestError.response?.data?.message || requestError.message || "Could not create your organisation.");
+      }
     } finally {
       setLoading(false);
     }
@@ -70,7 +77,12 @@ export default function Signup() {
               <p className="mt-2 text-sm leading-6 text-slate-500">Your account will be the organisation owner.</p>
             </div>
 
-            {error && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
+            {error && (
+              <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                {error}
+                {accountExists && <div className="mt-2"><NavLink to="/login" className="font-semibold underline underline-offset-2">Go to sign in</NavLink></div>}
+              </div>
+            )}
 
             <form onSubmit={submit} className="space-y-4">
               {fields.map(({ name, label, placeholder, icon: FieldIcon, autoComplete, type = "text" }) => (
