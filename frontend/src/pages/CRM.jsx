@@ -1,6 +1,6 @@
 import { createElement, useCallback, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { Activity, ArrowDownToLine, Building2, CheckCircle2, CirclePlus, LayoutDashboard, LogOut, Search, ShieldCheck, Users, X } from "lucide-react";
+import { Activity, ArrowDownToLine, BarChart3, Building2, CheckCircle2, ChevronDown, CirclePlus, LayoutDashboard, LogOut, Search, ShieldCheck, Users, X } from "lucide-react";
 import axiosClient from "../utils/axiosClient";
 import { logoutUser } from "../authSlice";
 
@@ -19,6 +19,7 @@ export default function CRM() {
   const [members, setMembers] = useState([]);
   const [search, setSearch] = useState("");
   const [leadForm, setLeadForm] = useState(emptyLead);
+  const [isLeadFormOpen, setIsLeadFormOpen] = useState(false);
   const [editingLeadId, setEditingLeadId] = useState(null);
   const [editLeadForm, setEditLeadForm] = useState(emptyLead);
   const [memberForm, setMemberForm] = useState({ firstName: "", emailId: "", password: "", role: "employee", templateId: "" });
@@ -70,6 +71,7 @@ export default function CRM() {
     try {
       await axiosClient.post("/crm/leads", leadForm);
       setLeadForm(emptyLead);
+      setIsLeadFormOpen(false);
       await load();
     } catch (err) {
       setError(err.response?.data?.message || "Could not create lead");
@@ -170,50 +172,60 @@ export default function CRM() {
     { label: "Total leads", value: leadStats.total, hint: "Visible to your role", icon: Users, tone: "blue" },
     { label: "New leads", value: leadStats.new, hint: "Ready for follow-up", icon: CirclePlus, tone: "violet" },
     { label: "Qualified", value: leadStats.qualified, hint: "Potential customers", icon: CheckCircle2, tone: "emerald" },
-    { label: "Team members", value: members.length || "—", hint: "In your organisation", icon: ShieldCheck, tone: "amber" }
+    { label: "Team members", value: isManager ? members.length : "—", hint: "In your organisation", icon: ShieldCheck, tone: "amber" }
   ];
 
   return (
-    <div className="min-h-screen bg-[#f5f7fb] text-slate-900">
-      <aside className="fixed inset-y-0 left-0 z-10 hidden w-64 flex-col border-r border-slate-200 bg-white px-5 py-6 lg:flex">
-        <div className="mb-9 flex items-center gap-3 px-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white"><Activity size={21} /></div>
-          <div><p className="text-[17px] font-bold tracking-tight">LeadZam</p><p className="text-[11px] text-slate-400">SALES WORKSPACE</p></div>
+    <div className="min-h-screen bg-[#f3f6fc] text-slate-900">
+      <aside className="fixed inset-y-0 left-0 z-10 hidden w-64 flex-col bg-[#101b3a] px-4 py-6 text-white lg:flex">
+        <div className="mb-8 flex items-center gap-3 px-2">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-600 text-white shadow-lg shadow-blue-950/30"><BarChart3 size={24} /></div>
+          <div><p className="text-[18px] font-bold tracking-tight">LeadZam</p><p className="text-[11px] text-slate-400">CRM Platform</p></div>
         </div>
         <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[.16em] text-slate-400">Workspace</p>
+        <div className="mb-7 flex items-center justify-between rounded-xl bg-white/10 px-3 py-3 text-sm">
+          <span className="flex min-w-0 items-center gap-2"><Building2 size={16} className="shrink-0 text-blue-300" /><span className="truncate">{me?.organisation?.name || "Loading…"}</span></span>
+          <ChevronDown size={16} className="shrink-0 text-slate-400" />
+        </div>
         <nav className="space-y-1">
           {[
-            { id: "leads", label: "Overview", icon: LayoutDashboard },
-            ...(isManager ? [{ id: "templates", label: "Permissions", icon: ShieldCheck }, { id: "members", label: "Team members", icon: Users }] : [])
+            { id: "leads", label: "Dashboard", icon: LayoutDashboard },
+            { id: "lead-list", label: "Leads", icon: Users },
+            ...(isManager ? [{ id: "templates", label: "Permission Templates", icon: ShieldCheck }, { id: "members", label: "Team Members", icon: Users }] : [])
           ].map(({ id, label, icon }) => (
-            <button key={id} onClick={() => setTab(id)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${tab === id ? "bg-indigo-50 text-indigo-700" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}>
+            <button key={id} onClick={() => id === "lead-list" ? document.getElementById("lead-management")?.scrollIntoView({ behavior: "smooth" }) : setTab(id)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${tab === id ? "bg-blue-600 text-white shadow-md shadow-blue-950/20" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}>
               {createElement(icon, { size: 18, strokeWidth: 1.8 })}{label}
             </button>
           ))}
         </nav>
-        <div className="mt-auto rounded-2xl bg-slate-50 p-4">
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-700"><Building2 size={15} className="text-indigo-600" /> Organisation</div>
+        <div className="mt-auto rounded-2xl border border-white/10 bg-white/[.06] p-4">
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-blue-200"><Building2 size={15} /> Organisation</div>
           <p className="truncate text-sm font-medium">{me?.organisation?.name || "Loading…"}</p>
           <p className="mt-1 text-xs text-slate-400">Secure team workspace</p>
+          <div className="mt-7 border-t border-white/10 pt-4 text-[11px] text-slate-500">© 2026 LeadZam<br />Built for growing teams</div>
         </div>
       </aside>
 
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-[5] flex h-[72px] items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur-md sm:px-8">
-          <div className="min-w-0">
-            <p className="text-xs text-slate-400">Workspace / <span className="text-slate-600">{tab === "leads" ? "Overview" : tab === "templates" ? "Permissions" : "Team members"}</span></p>
-            <h1 className="mt-0.5 truncate text-sm font-semibold sm:text-base">{me?.organisation?.name || "LeadZam workspace"}</h1>
+        <header className="sticky top-0 z-[5] flex h-[72px] items-center justify-between border-b border-slate-200/80 bg-white/95 px-5 backdrop-blur-md sm:px-8">
+          <div className="hidden w-full max-w-[500px] items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 md:flex">
+            <Search size={17} className="shrink-0 text-slate-400" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search leads..." className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400" />
           </div>
-          <div className="flex items-center gap-3">
+          <div className="min-w-0 md:hidden">
+            <p className="text-xs text-slate-400">Workspace / {tab === "leads" ? "Dashboard" : tab === "templates" ? "Permission Templates" : "Team Members"}</p>
+            <h1 className="truncate text-sm font-semibold">{me?.organisation?.name || "LeadZam workspace"}</h1>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
             <div className="hidden text-right sm:block"><p className="text-sm font-semibold">{me?.user?.firstName || user?.firstName}</p><p className="text-xs capitalize text-slate-400">{me?.user?.role || user?.role}</p></div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">{(me?.user?.firstName || user?.firstName || "U").slice(0, 1).toUpperCase()}</div>
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">{(me?.user?.firstName || user?.firstName || "U").split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</div>
             <button onClick={() => dispatch(logoutUser())} title="Log out" className="rounded-xl p-2.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800"><LogOut size={18} /></button>
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 sm:py-9">
+        <main className="mx-auto max-w-[1600px] px-5 py-6 sm:px-8 sm:py-8">
           <nav className="mb-5 flex gap-2 overflow-x-auto lg:hidden">
-            {[{ id: "leads", label: "Overview" }, ...(isManager ? [{ id: "templates", label: "Permissions" }, { id: "members", label: "Team" }] : [])].map((item) => (
+            {[{ id: "leads", label: "Dashboard" }, ...(isManager ? [{ id: "templates", label: "Permissions" }, { id: "members", label: "Team Members" }] : [])].map((item) => (
               <button key={item.id} onClick={() => setTab(item.id)} className={`shrink-0 rounded-xl px-4 py-2 text-sm font-medium ${tab === item.id ? "bg-indigo-600 text-white" : "border border-slate-200 bg-white text-slate-600"}`}>{item.label}</button>
             ))}
           </nav>
@@ -221,54 +233,62 @@ export default function CRM() {
 
           {tab === "leads" && (
             <>
-              <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-                <div><p className="mb-1 text-sm font-medium text-indigo-600">Good to see you, {me?.user?.firstName || user?.firstName || "there"} 👋</p><h2 className="text-2xl font-bold tracking-tight sm:text-[30px]">Your leads at a glance</h2><p className="mt-1 text-sm text-slate-500">Track conversations and keep your pipeline moving.</p></div>
-                <div className="flex gap-2">
-                  {me?.template?.permissions?.exportLeads && <button onClick={exportCsv} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"><ArrowDownToLine size={16} /> Export</button>}
-                  {me?.template?.permissions?.createLeads && <button onClick={() => document.getElementById("new-lead-name")?.focus()} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-200 transition hover:bg-indigo-700"><CirclePlus size={16} /> New lead</button>}
+              <div className="relative mb-6 overflow-hidden rounded-2xl bg-gradient-to-r from-[#e7f0ff] via-[#f2f6ff] to-[#e5edff] px-6 py-7 sm:px-9 sm:py-8">
+                <div className="pointer-events-none absolute -right-8 -top-20 h-56 w-56 rounded-full border-[28px] border-white/50" />
+                <div className="pointer-events-none absolute right-24 top-8 hidden text-blue-300/70 sm:block"><BarChart3 size={92} strokeWidth={1.4} /></div>
+                <p className="relative text-sm font-medium text-blue-700">Welcome back, {me?.user?.firstName || user?.firstName || "there"}!</p>
+                <h2 className="relative mt-2 text-2xl font-bold tracking-tight text-[#15254b] sm:text-[30px]">Here&apos;s your workspace at a glance</h2>
+                <p className="relative mt-2 text-sm text-slate-600">Keep your team aligned and move every lead forward.</p>
+                <div className="relative mt-4 flex gap-2 md:hidden">
+                  <label className="flex w-full items-center gap-2 rounded-xl border border-white/80 bg-white/80 px-3 py-2"><Search size={16} className="text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search leads..." className="w-full bg-transparent text-sm outline-none" /></label>
                 </div>
               </div>
 
-              <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {stats.map(({ label, value, hint, icon, tone }) => (
-                  <div key={label} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.03)]">
-                    <div className="flex items-start justify-between"><p className="text-sm font-medium text-slate-500">{label}</p><span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tone === "blue" ? "bg-blue-50 text-blue-600" : tone === "violet" ? "bg-violet-50 text-violet-600" : tone === "emerald" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"}`}>{createElement(icon, { size: 18 })}</span></div>
-                    <p className="mt-3 text-3xl font-bold tracking-tight">{value}</p><p className="mt-1 text-xs text-slate-400">{hint}</p>
+                  <div key={label} className={`rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_12px_rgba(15,23,42,.04)] ${tone === "blue" ? "border-b-2 border-b-blue-400" : tone === "violet" ? "border-b-2 border-b-violet-400" : tone === "emerald" ? "border-b-2 border-b-emerald-400" : "border-b-2 border-b-amber-400"}`}>
+                    <div className="flex items-start justify-between"><p className="text-sm font-medium text-slate-500">{label}</p><span className={`flex h-10 w-10 items-center justify-center rounded-xl ${tone === "blue" ? "bg-blue-50 text-blue-600" : tone === "violet" ? "bg-violet-50 text-violet-600" : tone === "emerald" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"}`}>{createElement(icon, { size: 19 })}</span></div>
+                    <p className="mt-3 text-3xl font-bold tracking-tight text-[#15254b]">{value}</p><p className="mt-1 text-xs text-slate-400">{hint}</p>
                   </div>
                 ))}
               </div>
 
-              {me?.template?.permissions?.createLeads && (
-                <form onSubmit={saveLead} className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.03)]">
-                  <div className="mb-4 flex items-center justify-between"><div><h3 className="font-semibold">Add a lead</h3><p className="mt-0.5 text-xs text-slate-400">Capture the details to create a new opportunity.</p></div><CirclePlus size={18} className="text-indigo-500" /></div>
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+              <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_285px]">
+                <div className="min-w-0">
+              {isLeadFormOpen && me?.template?.permissions?.createLeads && (
+                <form onSubmit={saveLead} className="mb-5 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_12px_rgba(15,23,42,.04)]">
+                  <div className="mb-4 flex items-center justify-between"><div><h3 className="font-semibold">Add a lead</h3><p className="mt-0.5 text-xs text-slate-400">Capture the details to create a new opportunity.</p></div><button type="button" onClick={() => setIsLeadFormOpen(false)} aria-label="Close lead form" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"><X size={16} /></button></div>
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {["name", "email", "phone", "company"].map((field) => (
-                      <input id={field === "name" ? "new-lead-name" : undefined} key={field} required={field === "name" || field === "email"} type={field === "email" ? "email" : "text"} value={leadForm[field]} onChange={(e) => setLeadForm({ ...leadForm, [field]: e.target.value })} placeholder={field[0].toUpperCase() + field.slice(1)} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-50" />
+                      <input key={field} required={field === "name" || field === "email"} type={field === "email" ? "email" : "text"} value={leadForm[field]} onChange={(e) => setLeadForm({ ...leadForm, [field]: e.target.value })} placeholder={field[0].toUpperCase() + field.slice(1)} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-50" />
                     ))}
-                    <select value={leadForm.assignedTo} onChange={(e) => setLeadForm({ ...leadForm, assignedTo: e.target.value })} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400"><option value="">Unassigned</option>{members.map((member) => <option key={member._id} value={member._id}>{member.firstName}</option>)}</select>
-                    <button className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700">Create lead</button>
+                    {isManager && <select value={leadForm.assignedTo} onChange={(e) => setLeadForm({ ...leadForm, assignedTo: e.target.value })} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400"><option value="">Unassigned</option>{members.map((member) => <option key={member._id} value={member._id}>{member.firstName}</option>)}</select>}
+                    <button className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700">Create lead</button>
                   </div>
                 </form>
               )}
 
-              <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_8px_rgba(15,23,42,.03)]">
+              <section id="lead-management" className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_3px_12px_rgba(15,23,42,.04)]">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-                  <div><h3 className="font-semibold">Lead pipeline</h3><p className="mt-0.5 text-xs text-slate-400">{totalLeads} records available to you</p></div>
-                  <label className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 sm:w-64"><Search size={16} className="shrink-0 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search leads..." className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400" /></label>
+                  <div><h3 className="font-semibold">Lead Management</h3><p className="mt-0.5 text-xs text-slate-400">{totalLeads} records available to you</p></div>
+                  <div className="flex gap-2">
+                    {me?.template?.permissions?.createLeads && <button onClick={() => setIsLeadFormOpen((open) => !open)} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"><CirclePlus size={15} /> Add lead</button>}
+                    {me?.template?.permissions?.exportLeads && <button onClick={exportCsv} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"><ArrowDownToLine size={15} /> Export CSV</button>}
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[700px] text-left text-sm">
-                    <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><tr><th className="px-5 py-3.5">Contact</th><th>Company</th><th>Status</th><th>Assigned to</th><th className="pr-5 text-right">Actions</th></tr></thead>
+                  <table className="w-full min-w-[850px] text-left text-sm">
+                    <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><tr><th className="px-5 py-3.5">Contact</th><th>Phone</th><th>Company</th><th>Status</th><th>Assigned to</th><th className="pr-5 text-right">Actions</th></tr></thead>
                     <tbody>
-                      {isLoading ? <tr><td colSpan="5" className="px-5 py-14 text-center text-slate-400">Loading your leads…</td></tr> : leads.map((lead) => (
+                      {isLoading ? <tr><td colSpan="6" className="px-5 py-14 text-center text-slate-400">Loading your leads…</td></tr> : leads.map((lead) => (
                         <tr key={lead._id} className="border-t border-slate-100 transition hover:bg-slate-50/60">
                           {editingLeadId === lead._id ? (
                             <>
                               <td className="space-y-2 px-5 py-3">
                                 <input aria-label="Lead name" required value={editLeadForm.name} onChange={(event) => setEditLeadForm({ ...editLeadForm, name: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm" />
                                 <input aria-label="Lead email" required type="email" value={editLeadForm.email} onChange={(event) => setEditLeadForm({ ...editLeadForm, email: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs" />
-                                <input aria-label="Lead phone" value={editLeadForm.phone} onChange={(event) => setEditLeadForm({ ...editLeadForm, phone: event.target.value })} placeholder="Phone" className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs" />
                               </td>
+                              <td><input aria-label="Lead phone" value={editLeadForm.phone} onChange={(event) => setEditLeadForm({ ...editLeadForm, phone: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm" /></td>
                               <td><input aria-label="Lead company" value={editLeadForm.company} onChange={(event) => setEditLeadForm({ ...editLeadForm, company: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm" /></td>
                               <td><select aria-label="Lead status" value={editLeadForm.status} onChange={(event) => setEditLeadForm({ ...editLeadForm, status: event.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="converted">Converted</option><option value="lost">Lost</option></select></td>
                               <td>{isManager ? <select aria-label="Assign lead" value={editLeadForm.assignedTo} onChange={(event) => setEditLeadForm({ ...editLeadForm, assignedTo: event.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"><option value="">Unassigned</option>{members.map((member) => <option key={member._id} value={member._id}>{member.firstName}</option>)}</select> : lead.assignedTo?.firstName || <span className="text-slate-400">Unassigned</span>}</td>
@@ -280,6 +300,7 @@ export default function CRM() {
                           ) : (
                             <>
                               <td className="px-5 py-4"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-50 text-xs font-bold uppercase text-indigo-600">{lead.name.slice(0, 1)}</span><div><p className="font-semibold text-slate-800">{lead.name}</p><p className="text-xs text-slate-400">{lead.email}</p></div></div></td>
+                              <td className="text-slate-600">{lead.phone || "—"}</td>
                               <td className="text-slate-600">{lead.company || "—"}</td>
                               <td><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${lead.status === "qualified" || lead.status === "converted" ? "bg-emerald-50 text-emerald-700" : lead.status === "contacted" ? "bg-blue-50 text-blue-700" : lead.status === "lost" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>{lead.status}</span></td>
                               <td className="text-slate-600">{lead.assignedTo?.firstName || <span className="text-slate-400">Unassigned</span>}</td>
@@ -291,7 +312,7 @@ export default function CRM() {
                           )}
                         </tr>
                       ))}
-                      {!isLoading && !leads.length && <tr><td colSpan="5" className="px-5 py-14 text-center"><div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400"><Search size={18} /></div><p className="font-medium text-slate-600">No leads found</p><p className="mt-1 text-xs text-slate-400">Try adjusting your search or create a lead.</p></td></tr>}
+                      {!isLoading && !leads.length && <tr><td colSpan="6" className="px-5 py-14 text-center"><div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400"><Search size={18} /></div><p className="font-medium text-slate-600">No leads found</p><p className="mt-1 text-xs text-slate-400">Try adjusting your search or create a lead.</p></td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -301,6 +322,56 @@ export default function CRM() {
                   <div className="flex gap-2"><button disabled={page === 1} onClick={() => setPage((value) => value - 1)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Previous</button><button disabled={page * 10 >= totalLeads} onClick={() => setPage((value) => value + 1)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 disabled:cursor-not-allowed disabled:opacity-40">Next</button></div>
                 </div>
               </section>
+                  </div>
+
+                  <aside className="space-y-5">
+                    <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_12px_rgba(15,23,42,.04)]">
+                      <div className="mb-4 flex items-center gap-2"><ShieldCheck size={19} className="text-blue-600" /><h3 className="font-semibold">Your Permissions</h3></div>
+                      <div className="space-y-2.5">
+                        {[
+                          ["View leads", "viewLeads"],
+                          ["Create leads", "createLeads"],
+                          ["Edit leads", "editLeads"],
+                          ["Delete leads", "deleteLeads"],
+                          ["Export leads", "exportLeads"]
+                        ].map(([label, key]) => {
+                          const enabled = Boolean(me?.template?.permissions?.[key]);
+                          return <div key={key} className="flex items-center gap-2.5 text-sm"><span className={`flex h-5 w-5 items-center justify-center rounded-full ${enabled ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>{enabled ? <CheckCircle2 size={14} /> : <X size={13} />}</span><span className={enabled ? "text-slate-700" : "text-slate-400"}>{label}</span></div>;
+                        })}
+                      </div>
+                      <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-xs"><span className="font-medium text-slate-500">Lead visibility</span><span className="rounded-full bg-blue-50 px-2.5 py-1 font-semibold text-blue-700">{me?.template?.leadVisibility === "all" ? "All organisation" : "Assigned only"}</span></div>
+                      {isManager && <button onClick={() => setTab("templates")} className="mt-4 w-full rounded-lg border border-slate-200 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700">Manage permission templates</button>}
+                    </section>
+
+                    <section className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-indigo-50 p-5">
+                      <div className="mb-1 flex items-center gap-2 text-blue-700"><BarChart3 size={18} /><h3 className="text-sm font-semibold">Pipeline overview</h3></div>
+                      <p className="mb-4 text-xs text-slate-500">Lead status within your access scope</p>
+                      {[
+                        { label: "New", value: leadStats.new, color: "bg-blue-500" },
+                        { label: "Qualified", value: leadStats.qualified, color: "bg-emerald-500" }
+                      ].map(({ label, value, color }) => (
+                        <div key={label} className="mb-3">
+                          <div className="mb-1 flex justify-between text-xs"><span className="text-slate-600">{label}</span><span className="font-semibold text-slate-700">{value}</span></div>
+                          <div className="h-2 overflow-hidden rounded-full bg-white"><div className={`h-full rounded-full ${color}`} style={{ width: `${leadStats.total ? Math.min(100, (value / leadStats.total) * 100) : 0}%` }} /></div>
+                        </div>
+                      ))}
+                      <div className="mt-4 flex items-center justify-between border-t border-blue-100 pt-3 text-xs"><span className="text-slate-500">Total visible leads</span><span className="font-bold text-slate-800">{leadStats.total}</span></div>
+                    </section>
+                  </aside>
+                </div>
+
+                <div className="mt-5 grid gap-5 lg:grid-cols-2">
+                  <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_12px_rgba(15,23,42,.04)]">
+                    <div className="mb-4 flex items-center justify-between"><div><h3 className="font-semibold">Workspace overview</h3><p className="mt-1 text-xs text-slate-400">Your organisation at a glance</p></div><Building2 size={19} className="text-blue-600" /></div>
+                    <p className="truncate text-lg font-bold text-slate-800">{me?.organisation?.name || "Loading…"}</p>
+                    <p className="mt-1 text-sm capitalize text-slate-500">{me?.user?.role} account · {isManager ? `${members.length} team members` : "Team member"}</p>
+                  </section>
+                  <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_12px_rgba(15,23,42,.04)]">
+                    <div className="mb-3 flex items-center gap-2"><Users size={19} className="text-indigo-600" /><h3 className="font-semibold">Team access</h3></div>
+                    <p className="text-sm leading-6 text-slate-500">Permissions are applied from your assigned template. Ask an organisation owner to update your access if something is missing.</p>
+                    {isManager && <button onClick={() => setTab("members")} className="mt-4 text-sm font-semibold text-blue-700 hover:text-blue-800">Manage team members <span aria-hidden="true">→</span></button>}
+                  </section>
+                </div>
             </>
           )}
 

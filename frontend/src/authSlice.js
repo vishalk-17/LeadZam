@@ -34,7 +34,7 @@ export const checkAuth = createAsyncThunk(
       return data.user;
     } catch (error) {
       if (error.response?.status === 401) {
-        return rejectWithValue(null); // Special case for no session
+        return null;
       }
       return rejectWithValue(error);
     }
