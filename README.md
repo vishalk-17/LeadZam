@@ -15,13 +15,16 @@ MongoDB was used instead of PostgreSQL because it fits the existing project and 
 ### 1. Backend
 ```bash
 cd backend
-cp .env.example .env
 npm install
+```
+
+Copy `backend/.env.example` to `backend/.env` and set `JWT_KEY` to a long, random secret. In PowerShell, run `Copy-Item .env.example .env` from the `backend` folder; in Bash, run `cp .env.example .env`. Ensure MongoDB is running and `MONGO_URI` points to it, then run:
+```bash
 npm run seed
 npm run dev
 ```
 
-Start MongoDB locally before running the seed.
+The seed command adds the demo organisation and accounts without deleting existing application data. Demo accounts use `Password123!`.
 
 ### 2. Frontend
 ```bash
@@ -47,3 +50,8 @@ Open `http://localhost:5173/setup` to create a new organisation.
 - Template updates immediately affect all assigned users.
 - Assigned-only visibility is enforced by the backend.
 - Organisation owners can only manage resources in their organisation.
+
+## Design notes
+- Reusable permission templates follow an RBAC approach: users receive permissions through an organisation-owned template rather than hardcoded job titles.
+- Tenant ownership is checked on backend queries and writes; lead visibility further scopes records to either the assignee or the whole organisation.
+- Templates are loaded on each request so permission changes take effect without requiring users to sign in again.

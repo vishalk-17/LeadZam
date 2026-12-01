@@ -19,6 +19,8 @@ export default function CRM() {
   const [members, setMembers] = useState([]);
   const [search, setSearch] = useState("");
   const [leadForm, setLeadForm] = useState(emptyLead);
+  const [editingLeadId, setEditingLeadId] = useState(null);
+  const [editLeadForm, setEditLeadForm] = useState(emptyLead);
   const [memberForm, setMemberForm] = useState({ firstName: "", emailId: "", password: "Password123!", role: "employee", templateId: "" });
   const [templateForm, setTemplateForm] = useState({
     name: "",
@@ -78,6 +80,33 @@ export default function CRM() {
     if (!window.confirm("Delete this lead?")) return;
     try { await axiosClient.delete(`/crm/leads/${id}`); await load(); }
     catch (err) { setError(err.response?.data?.message || "Delete denied"); }
+  };
+
+  const startEditingLead = (lead) => {
+    setEditingLeadId(lead._id);
+    setEditLeadForm({
+      name: lead.name,
+      email: lead.email,
+      phone: lead.phone || "",
+      company: lead.company || "",
+      status: lead.status,
+      assignedTo: lead.assignedTo?._id || ""
+    });
+    setError("");
+  };
+
+  const saveLeadChanges = async () => {
+    setError("");
+    const updates = { ...editLeadForm };
+    if (!isManager) delete updates.assignedTo;
+    try {
+      await axiosClient.patch(`/crm/leads/${editingLeadId}`, updates);
+      setEditingLeadId(null);
+      setEditLeadForm(emptyLead);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not update lead");
+    }
   };
 
   const saveTemplate = async (event) => {
@@ -222,11 +251,33 @@ export default function CRM() {
                     <tbody>
                       {isLoading ? <tr><td colSpan="5" className="px-5 py-14 text-center text-slate-400">Loading your leads…</td></tr> : leads.map((lead) => (
                         <tr key={lead._id} className="border-t border-slate-100 transition hover:bg-slate-50/60">
-                          <td className="px-5 py-4"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-50 text-xs font-bold uppercase text-indigo-600">{lead.name.slice(0, 1)}</span><div><p className="font-semibold text-slate-800">{lead.name}</p><p className="text-xs text-slate-400">{lead.email}</p></div></div></td>
-                          <td className="text-slate-600">{lead.company || "—"}</td>
-                          <td><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${lead.status === "qualified" || lead.status === "converted" ? "bg-emerald-50 text-emerald-700" : lead.status === "contacted" ? "bg-blue-50 text-blue-700" : lead.status === "lost" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>{lead.status}</span></td>
-                          <td className="text-slate-600">{lead.assignedTo?.firstName || <span className="text-slate-400">Unassigned</span>}</td>
-                          <td className="pr-5 text-right">{me?.template?.permissions?.deleteLeads && <button onClick={() => deleteLead(lead._id)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50">Delete</button>}</td>
+                          {editingLeadId === lead._id ? (
+                            <>
+                              <td className="space-y-2 px-5 py-3">
+                                <input aria-label="Lead name" required value={editLeadForm.name} onChange={(event) => setEditLeadForm({ ...editLeadForm, name: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm" />
+                                <input aria-label="Lead email" required type="email" value={editLeadForm.email} onChange={(event) => setEditLeadForm({ ...editLeadForm, email: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs" />
+                                <input aria-label="Lead phone" value={editLeadForm.phone} onChange={(event) => setEditLeadForm({ ...editLeadForm, phone: event.target.value })} placeholder="Phone" className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs" />
+                              </td>
+                              <td><input aria-label="Lead company" value={editLeadForm.company} onChange={(event) => setEditLeadForm({ ...editLeadForm, company: event.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm" /></td>
+                              <td><select aria-label="Lead status" value={editLeadForm.status} onChange={(event) => setEditLeadForm({ ...editLeadForm, status: event.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="converted">Converted</option><option value="lost">Lost</option></select></td>
+                              <td>{isManager ? <select aria-label="Assign lead" value={editLeadForm.assignedTo} onChange={(event) => setEditLeadForm({ ...editLeadForm, assignedTo: event.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"><option value="">Unassigned</option>{members.map((member) => <option key={member._id} value={member._id}>{member.firstName}</option>)}</select> : lead.assignedTo?.firstName || <span className="text-slate-400">Unassigned</span>}</td>
+                              <td className="space-x-1 pr-5 text-right">
+                                <button onClick={saveLeadChanges} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-50">Save</button>
+                                <button onClick={() => setEditingLeadId(null)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100">Cancel</button>
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="px-5 py-4"><div className="flex items-center gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-50 text-xs font-bold uppercase text-indigo-600">{lead.name.slice(0, 1)}</span><div><p className="font-semibold text-slate-800">{lead.name}</p><p className="text-xs text-slate-400">{lead.email}</p></div></div></td>
+                              <td className="text-slate-600">{lead.company || "—"}</td>
+                              <td><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize ${lead.status === "qualified" || lead.status === "converted" ? "bg-emerald-50 text-emerald-700" : lead.status === "contacted" ? "bg-blue-50 text-blue-700" : lead.status === "lost" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>{lead.status}</span></td>
+                              <td className="text-slate-600">{lead.assignedTo?.firstName || <span className="text-slate-400">Unassigned</span>}</td>
+                              <td className="space-x-1 pr-5 text-right">
+                                {me?.template?.permissions?.editLeads && <button onClick={() => startEditingLead(lead)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-indigo-600 transition hover:bg-indigo-50">Edit</button>}
+                                {me?.template?.permissions?.deleteLeads && <button onClick={() => deleteLead(lead._id)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50">Delete</button>}
+                              </td>
+                            </>
+                          )}
                         </tr>
                       ))}
                       {!isLoading && !leads.length && <tr><td colSpan="5" className="px-5 py-14 text-center"><div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400"><Search size={18} /></div><p className="font-medium text-slate-600">No leads found</p><p className="mt-1 text-xs text-slate-400">Try adjusting your search or create a lead.</p></td></tr>}
