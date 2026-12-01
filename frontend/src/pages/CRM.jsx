@@ -132,6 +132,17 @@ export default function CRM() {
     } catch (err) { setError(err.response?.data?.message || "Could not create member"); }
   };
 
+  const deleteMember = async (member) => {
+    if (!window.confirm(`Permanently delete ${member.firstName}'s account and linked submissions? Their assigned leads will be kept and unassigned.`)) return;
+    setError("");
+    try {
+      await axiosClient.delete(`/crm/members/${member._id}`);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || "Could not delete team member");
+    }
+  };
+
   const updateTemplate = async (template) => {
     try {
       await axiosClient.patch(`/crm/templates/${template._id}`, {
@@ -328,8 +339,8 @@ export default function CRM() {
               <button className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700">Add employee</button>
             </form>
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-[0_2px_8px_rgba(15,23,42,.03)]">
-            <table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><tr><th className="px-5 py-3.5">Employee</th><th>Email</th><th>Role</th><th>Permission template</th></tr></thead><tbody>
-              {members.map((member) => <tr key={member._id} className="border-t border-slate-100 hover:bg-slate-50/60"><td className="px-5 py-4 font-medium">{member.firstName}</td><td className="text-slate-500">{member.emailId}</td><td><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs capitalize text-slate-600">{member.role}</span></td><td><select value={member.permissionTemplate?._id || member.permissionTemplate || ""} onChange={(e) => assignTemplate(member._id, e.target.value)} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">{templates.map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}</select></td></tr>)}
+            <table className="w-full min-w-[750px] text-left text-sm"><thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><tr><th className="px-5 py-3.5">Employee</th><th>Email</th><th>Role</th><th>Permission template</th><th>Actions</th></tr></thead><tbody>
+              {members.map((member) => <tr key={member._id} className="border-t border-slate-100 hover:bg-slate-50/60"><td className="px-5 py-4 font-medium">{member.firstName}</td><td className="text-slate-500">{member.emailId}</td><td><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs capitalize text-slate-600">{member.role}</span></td><td><select value={member.permissionTemplate?._id || member.permissionTemplate || ""} onChange={(e) => assignTemplate(member._id, e.target.value)} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">{templates.map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}</select></td><td>{member.role === "employee" && <button onClick={() => deleteMember(member)} className="rounded-lg px-3 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50">Delete</button>}</td></tr>)}
             </tbody></table>
             </div>
           </section>

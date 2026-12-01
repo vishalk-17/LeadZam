@@ -124,6 +124,28 @@ router.get('/members', ownerOnly, async (req, res) => {
   res.json(users.map(serialiseUser));
 });
 
+router.delete('/members/:id', ownerOnly, async (req, res) => {
+  const member = await User.findOne({
+    _id: req.params.id,
+    organisation: req.result.organisation,
+    role: 'employee'
+  });
+  if (!member) return res.status(404).json({ message: 'Team member not found' });
+
+  await Lead.updateMany(
+    { organisation: req.result.organisation, assignedTo: member._id },
+    { $set: { assignedTo: null } }
+  );
+  const deletedMember = await User.findOneAndDelete({
+    _id: member._id,
+    organisation: req.result.organisation,
+    role: 'employee'
+  });
+  if (!deletedMember) return res.status(404).json({ message: 'Team member not found' });
+
+  res.json({ message: 'Team member account deleted; assigned leads are now unassigned' });
+});
+
 router.post('/members', ownerOnly, async (req, res) => {
   const { firstName, emailId, password, templateId } = req.body;
   if (typeof firstName !== 'string' || firstName.trim().length < 2 ||
