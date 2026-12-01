@@ -35,7 +35,7 @@ export default function Setup() {
           ["password", "Password"]
         ].map(([key, label]) => (
           <label key={key} className="mb-4 block text-sm text-slate-300">{label}
-            <input required minLength={key === "password" ? 8 : 1} type={key === "password" ? "password" : key === "emailId" ? "email" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 outline-none focus:border-blue-500" />
+            <input required minLength={key === "password" ? 8 : key === "firstName" ? 2 : 1} maxLength={key === "firstName" ? 100 : undefined} type={key === "password" ? "password" : key === "emailId" ? "email" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 outline-none focus:border-blue-500" />
           </label>
         ))}
         <button className="w-full rounded-lg bg-blue-600 py-3 font-semibold">Create Organisation</button>

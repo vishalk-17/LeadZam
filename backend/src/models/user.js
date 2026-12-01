@@ -5,8 +5,8 @@ const userSchema = new Schema({
     firstName:{
         type: String,
         required: true,
-        minLength:3,
-        maxLength:20
+        minLength:2,
+        maxLength:100
     },
     lastName:{
         type:String,

@@ -21,7 +21,7 @@ export default function CRM() {
   const [leadForm, setLeadForm] = useState(emptyLead);
   const [editingLeadId, setEditingLeadId] = useState(null);
   const [editLeadForm, setEditLeadForm] = useState(emptyLead);
-  const [memberForm, setMemberForm] = useState({ firstName: "", emailId: "", password: "Password123!", role: "employee", templateId: "" });
+  const [memberForm, setMemberForm] = useState({ firstName: "", emailId: "", password: "", role: "employee", templateId: "" });
   const [templateForm, setTemplateForm] = useState({
     name: "",
     leadVisibility: "assigned",
@@ -127,7 +127,7 @@ export default function CRM() {
     event.preventDefault();
     try {
       await axiosClient.post("/crm/members", memberForm);
-      setMemberForm({ firstName: "", emailId: "", password: "Password123!", role: "employee", templateId: "" });
+      setMemberForm({ firstName: "", emailId: "", password: "", role: "employee", templateId: "" });
       await load();
     } catch (err) { setError(err.response?.data?.message || "Could not create member"); }
   };
@@ -319,11 +319,12 @@ export default function CRM() {
 
         {tab === "members" && isManager && (
           <section className="space-y-5">
+            <p className="text-sm text-slate-500">An existing account with no organisation can be added without changing its name or password. Accounts already linked to another organisation cannot be added here. Set a password only when creating a new account.</p>
             <form onSubmit={createMember} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,.03)] md:grid-cols-2 xl:grid-cols-5">
               <input required value={memberForm.firstName} onChange={(e) => setMemberForm({ ...memberForm, firstName: e.target.value })} placeholder="Full name" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />
               <input required type="email" value={memberForm.emailId} onChange={(e) => setMemberForm({ ...memberForm, emailId: e.target.value })} placeholder="Email address" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />
-              <input required minLength={8} type="password" value={memberForm.password} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} placeholder="Temporary password" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />
-              <select value={memberForm.templateId} onChange={(e) => setMemberForm({ ...memberForm, templateId: e.target.value })} className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm"><option value="">Choose template</option>{templates.map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}</select>
+              <input type="password" value={memberForm.password} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} placeholder="Password (new account)" className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400" />
+              <select required value={memberForm.templateId} onChange={(e) => setMemberForm({ ...memberForm, templateId: e.target.value })} className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm"><option value="">Choose template</option>{templates.map((template) => <option key={template._id} value={template._id}>{template.name}</option>)}</select>
               <button className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700">Add employee</button>
             </form>
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-[0_2px_8px_rgba(15,23,42,.03)]">

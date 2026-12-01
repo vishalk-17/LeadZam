@@ -49,27 +49,37 @@ const requirePermission = (permission) => (req, res, next) => {
 };
 
 router.post('/bootstrap', async (req, res) => {
+  let owner;
+  let organisation;
+  let template;
+  let normalisedEmail;
+
   try {
-    const { organisationName, firstName, emailId, password } = req.body;
+    const { organisationName, firstName, emailId, password } = req.body || {};
     if (![organisationName, firstName, emailId, password].every((value) => typeof value === 'string' && value.trim())) {
       return res.status(400).json({ message: 'Organisation, name, email and password are required' });
     }
-    if (!emailPattern.test(emailId) || password.length < 8) {
+    const normalisedOrganisationName = organisationName.trim();
+    const normalisedFirstName = firstName.trim();
+    normalisedEmail = emailId.trim().toLowerCase();
+    if (normalisedFirstName.length < 2 || normalisedFirstName.length > 100) {
+      return res.status(400).json({ message: 'Name must be between 2 and 100 characters' });
+    }
+    if (!emailPattern.test(normalisedEmail) || password.length < 8) {
       return res.status(400).json({ message: 'Enter a valid email and a password of at least 8 characters' });
     }
     if (!process.env.JWT_KEY) return res.status(503).json({ message: 'Authentication is not configured' });
-    const normalisedEmail = emailId.trim().toLowerCase();
     if (await User.findOne({ emailId: normalisedEmail })) {
       return res.status(409).json({ message: 'Email already exists' });
     }
-    const owner = await User.create({
-      firstName: firstName.trim(),
+    owner = await User.create({
+      firstName: normalisedFirstName,
       emailId: normalisedEmail,
       password: await bcrypt.hash(password, 10),
       role: 'owner'
     });
-    const organisation = await Organisation.create({ name: organisationName, owner: owner._id });
-    const template = await PermissionTemplate.create({
+    organisation = await Organisation.create({ name: normalisedOrganisationName, owner: owner._id });
+    template = await PermissionTemplate.create({
       organisation: organisation._id,
       name: 'Organisation Owner',
       permissions: { viewLeads: true, createLeads: true, editLeads: true, deleteLeads: true, exportLeads: true },
@@ -83,7 +93,18 @@ router.post('/bootstrap', async (req, res) => {
     res.status(201).json({ user: serialiseUser(owner), organisation });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ message: 'Email already exists' });
-    res.status(400).json({ message: 'Could not create organisation account' });
+    try {
+      if (template) await PermissionTemplate.deleteOne({ _id: template._id, organisation: organisation?._id });
+      if (organisation) await Organisation.deleteOne({ _id: organisation._id, owner: owner?._id });
+      if (owner) await User.deleteOne({ _id: owner._id, emailId: normalisedEmail });
+    } catch (cleanupError) {
+      console.error('Organisation bootstrap cleanup failed:', cleanupError);
+    }
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: 'Some organisation details are invalid. Check the name, email and password.' });
+    }
+    console.error('Organisation bootstrap failed:', error);
+    return res.status(500).json({ message: 'Could not create organisation account. Please try again.' });
   }
 });
 
@@ -106,21 +127,49 @@ router.get('/members', ownerOnly, async (req, res) => {
 router.post('/members', ownerOnly, async (req, res) => {
   const { firstName, emailId, password, templateId } = req.body;
   if (typeof firstName !== 'string' || firstName.trim().length < 2 ||
-      typeof emailId !== 'string' || !emailPattern.test(emailId.trim()) ||
-      typeof password !== 'string' || password.length < 8) {
-    return res.status(400).json({ message: 'Enter a name, valid email and password of at least 8 characters' });
+      typeof emailId !== 'string' || !emailPattern.test(emailId.trim())) {
+    return res.status(400).json({ message: 'Enter a name and valid email address' });
   }
   const template = await PermissionTemplate.findOne({ _id: templateId, organisation: req.result.organisation });
   if (!template) return res.status(400).json({ message: 'Valid permission template required' });
-  if (await User.findOne({ emailId: emailId.trim().toLowerCase() })) return res.status(409).json({ message: 'Email already exists' });
-  const member = await User.create({
-    firstName: firstName.trim(),
-    emailId: emailId.trim().toLowerCase(),
-    password: await bcrypt.hash(password, 10),
-    role: 'employee',
-    organisation: req.result.organisation,
-    permissionTemplate: template._id
-  });
+  const normalisedEmail = emailId.trim().toLowerCase();
+  const existingUser = await User.findOne({ emailId: normalisedEmail });
+  let member;
+
+  if (existingUser) {
+    if (existingUser.organisation || existingUser.role !== 'user') {
+      return res.status(409).json({ message: 'This email already belongs to an account attached to an organisation' });
+    }
+
+    member = await User.findOneAndUpdate(
+      { _id: existingUser._id, organisation: null, role: 'user' },
+      { $set: { role: 'employee', organisation: req.result.organisation, permissionTemplate: template._id } },
+      { new: true, runValidators: true }
+    );
+    if (!member) {
+      return res.status(409).json({ message: 'This account has already been added to an organisation' });
+    }
+  } else {
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ message: 'A password of at least 8 characters is required for a new account' });
+    }
+    try {
+      member = await User.create({
+        firstName: firstName.trim(),
+        emailId: normalisedEmail,
+        password: await bcrypt.hash(password, 10),
+        role: 'employee',
+        organisation: req.result.organisation,
+        permissionTemplate: template._id
+      });
+    } catch (error) {
+      if (error.code === 11000) {
+        return res.status(409).json({ message: 'This email was just registered. Try adding it again without a new-account password.' });
+      }
+      throw error;
+    }
+  }
+
   res.status(201).json(serialiseUser(member));
 });
 

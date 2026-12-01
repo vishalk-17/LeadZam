@@ -77,7 +77,7 @@ export default function Signup() {
                 <label key={name} className="block text-sm font-medium text-slate-700">{label}
                   <span className="relative mt-2 block">
                     {createElement(FieldIcon, { size: 17, className: "absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" })}
-                    <input required minLength={name === "password" ? 8 : undefined} name={name} value={form[name]} onChange={updateField} type={type} autoComplete={autoComplete} placeholder={placeholder} className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50" />
+                    <input required minLength={name === "password" ? 8 : name === "firstName" ? 2 : undefined} maxLength={name === "firstName" ? 100 : undefined} name={name} value={form[name]} onChange={updateField} type={type} autoComplete={autoComplete} placeholder={placeholder} className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-4 text-sm outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50" />
                   </span>
                 </label>
               ))}
