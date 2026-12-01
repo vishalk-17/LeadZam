@@ -241,17 +241,25 @@ router.patch('/members/:id/template', ownerOnly, async (req, res) => {
 router.get('/stats', loadTemplate, requirePermission('viewLeads'), async (req, res) => {
   const query = { organisation: req.result.organisation };
   if (req.leadVisibility === 'assigned') query.assignedTo = req.result._id;
-  const [stats = { total: 0, new: 0, qualified: 0 }] = await Lead.aggregate([
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+  const emptyStats = { total: 0, new: 0, contacted: 0, qualified: 0, converted: 0, lost: 0, thisMonth: 0 };
+  const [stats = emptyStats] = await Lead.aggregate([
     { $match: query },
     {
       $group: {
         _id: null,
         total: { $sum: 1 },
         new: { $sum: { $cond: [{ $eq: ['$status', 'new'] }, 1, 0] } },
-        qualified: { $sum: { $cond: [{ $eq: ['$status', 'qualified'] }, 1, 0] } }
+        contacted: { $sum: { $cond: [{ $eq: ['$status', 'contacted'] }, 1, 0] } },
+        qualified: { $sum: { $cond: [{ $eq: ['$status', 'qualified'] }, 1, 0] } },
+        converted: { $sum: { $cond: [{ $eq: ['$status', 'converted'] }, 1, 0] } },
+        lost: { $sum: { $cond: [{ $eq: ['$status', 'lost'] }, 1, 0] } },
+        thisMonth: { $sum: { $cond: [{ $gte: ['$createdAt', monthStart] }, 1, 0] } }
       }
     },
-    { $project: { _id: 0, total: 1, new: 1, qualified: 1 } }
+    { $project: { _id: 0, total: 1, new: 1, contacted: 1, qualified: 1, converted: 1, lost: 1, thisMonth: 1 } }
   ]);
   res.json(stats);
 });

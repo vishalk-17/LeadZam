@@ -1,10 +1,21 @@
 import { createElement, useCallback, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { Activity, ArrowDownToLine, BarChart3, Building2, CheckCircle2, ChevronDown, CirclePlus, LayoutDashboard, LogOut, Search, ShieldCheck, Users, X } from "lucide-react";
+import { ArrowDownToLine, BarChart3, Building2, CalendarDays, CheckCircle2, ChevronDown, CirclePlus, Clock3, LayoutDashboard, LogOut, Search, ShieldCheck, Users, X } from "lucide-react";
 import axiosClient from "../utils/axiosClient";
 import { logoutUser } from "../authSlice";
 
 const emptyLead = { name: "", email: "", phone: "", company: "", status: "new", assignedTo: "" };
+
+const formatTimeAgo = (date) => {
+  if (!date) return "Recently";
+  const minutes = Math.floor((Date.now() - new Date(date).getTime()) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 0) return "Recently";
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+};
 
 export default function CRM() {
   const dispatch = useDispatch();
@@ -13,7 +24,8 @@ export default function CRM() {
   const [me, setMe] = useState(null);
   const [leads, setLeads] = useState([]);
   const [totalLeads, setTotalLeads] = useState(0);
-  const [leadStats, setLeadStats] = useState({ total: 0, new: 0, qualified: 0 });
+  const [leadStats, setLeadStats] = useState({ total: 0, new: 0, contacted: 0, qualified: 0, converted: 0, lost: 0, thisMonth: 0 });
+  const [recentLeads, setRecentLeads] = useState([]);
   const [page, setPage] = useState(1);
   const [templates, setTemplates] = useState([]);
   const [members, setMembers] = useState([]);
@@ -36,13 +48,15 @@ export default function CRM() {
     try {
       const meResult = await axiosClient.get("/crm/me");
       setMe(meResult.data);
-      const [leadResult, statsResult] = await Promise.all([
+      const [leadResult, statsResult, recentResult] = await Promise.all([
         axiosClient.get("/crm/leads", { params: { search, page, limit: 10 } }),
-        axiosClient.get("/crm/stats")
+        axiosClient.get("/crm/stats"),
+        axiosClient.get("/crm/leads", { params: { page: 1, limit: 4 } })
       ]);
       setLeads(leadResult.data.leads);
       setTotalLeads(leadResult.data.total);
       setLeadStats(statsResult.data);
+      setRecentLeads(recentResult.data.leads);
       if (meResult.data.user.role === "owner" || meResult.data.user.role === "admin") {
         const [templateResult, memberResult] = await Promise.all([
           axiosClient.get("/crm/templates"),
@@ -171,8 +185,8 @@ export default function CRM() {
   const stats = [
     { label: "Total leads", value: leadStats.total, hint: "Visible to your role", icon: Users, tone: "blue" },
     { label: "New leads", value: leadStats.new, hint: "Ready for follow-up", icon: CirclePlus, tone: "violet" },
-    { label: "Qualified", value: leadStats.qualified, hint: "Potential customers", icon: CheckCircle2, tone: "emerald" },
-    { label: "Team members", value: isManager ? members.length : "—", hint: "In your organisation", icon: ShieldCheck, tone: "amber" }
+    { label: "This month", value: leadStats.thisMonth, hint: "Leads created this month", icon: CalendarDays, tone: "emerald" },
+    { label: "Team members", value: isManager ? members.filter((member) => member.role === "employee").length : "—", hint: "In your organisation", icon: ShieldCheck, tone: "amber" }
   ];
 
   return (
@@ -343,33 +357,44 @@ export default function CRM() {
                       {isManager && <button onClick={() => setTab("templates")} className="mt-4 w-full rounded-lg border border-slate-200 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700">Manage permission templates</button>}
                     </section>
 
-                    <section className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-indigo-50 p-5">
-                      <div className="mb-1 flex items-center gap-2 text-blue-700"><BarChart3 size={18} /><h3 className="text-sm font-semibold">Pipeline overview</h3></div>
-                      <p className="mb-4 text-xs text-slate-500">Lead status within your access scope</p>
-                      {[
-                        { label: "New", value: leadStats.new, color: "bg-blue-500" },
-                        { label: "Qualified", value: leadStats.qualified, color: "bg-emerald-500" }
-                      ].map(({ label, value, color }) => (
-                        <div key={label} className="mb-3">
-                          <div className="mb-1 flex justify-between text-xs"><span className="text-slate-600">{label}</span><span className="font-semibold text-slate-700">{value}</span></div>
-                          <div className="h-2 overflow-hidden rounded-full bg-white"><div className={`h-full rounded-full ${color}`} style={{ width: `${leadStats.total ? Math.min(100, (value / leadStats.total) * 100) : 0}%` }} /></div>
-                        </div>
-                      ))}
-                      <div className="mt-4 flex items-center justify-between border-t border-blue-100 pt-3 text-xs"><span className="text-slate-500">Total visible leads</span><span className="font-bold text-slate-800">{leadStats.total}</span></div>
+                    <section className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50 to-blue-50 p-5">
+                      <div className="mb-3 flex items-center gap-2 text-indigo-700"><Building2 size={18} /><h3 className="text-sm font-semibold">Organisation</h3></div>
+                      <p className="truncate text-lg font-bold text-slate-800">{me?.organisation?.name || "Loading…"}</p>
+                      <p className="mt-1 text-xs capitalize text-slate-500">{me?.user?.role} account · {me?.template?.leadVisibility === "all" ? "All organisation leads" : "Assigned leads only"}</p>
+                      {isManager && <button onClick={() => setTab("members")} className="mt-4 w-full rounded-lg border border-indigo-200 bg-white/70 py-2 text-xs font-semibold text-indigo-700 hover:bg-white">Manage team members</button>}
                     </section>
                   </aside>
                 </div>
 
-                <div className="mt-5 grid gap-5 lg:grid-cols-2">
+                <div className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
                   <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_12px_rgba(15,23,42,.04)]">
-                    <div className="mb-4 flex items-center justify-between"><div><h3 className="font-semibold">Workspace overview</h3><p className="mt-1 text-xs text-slate-400">Your organisation at a glance</p></div><Building2 size={19} className="text-blue-600" /></div>
-                    <p className="truncate text-lg font-bold text-slate-800">{me?.organisation?.name || "Loading…"}</p>
-                    <p className="mt-1 text-sm capitalize text-slate-500">{me?.user?.role} account · {isManager ? `${members.length} team members` : "Team member"}</p>
+                    <div className="mb-4 flex items-center justify-between"><div><h3 className="font-semibold">Lead Pipeline</h3><p className="mt-1 text-xs text-slate-400">Lead stages within your access scope</p></div><BarChart3 size={20} className="text-blue-600" /></div>
+                    <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                      {[
+                        { label: "New", value: leadStats.new, color: "bg-blue-500" },
+                        { label: "Contacted", value: leadStats.contacted, color: "bg-cyan-500" },
+                        { label: "Qualified", value: leadStats.qualified, color: "bg-violet-500" },
+                        { label: "Converted", value: leadStats.converted, color: "bg-emerald-500" },
+                        { label: "Lost", value: leadStats.lost, color: "bg-rose-400" }
+                      ].map(({ label, value, color }) => (
+                        <div key={label}>
+                          <div className="mb-1.5 flex justify-between text-xs"><span className="text-slate-600">{label}</span><span className="font-semibold text-slate-700">{value}</span></div>
+                          <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${color}`} style={{ width: `${leadStats.total ? Math.min(100, (value / leadStats.total) * 100) : 0}%` }} /></div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3 text-xs"><span className="text-slate-500">Total visible leads</span><span className="font-bold text-slate-800">{leadStats.total}</span></div>
                   </section>
                   <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_3px_12px_rgba(15,23,42,.04)]">
-                    <div className="mb-3 flex items-center gap-2"><Users size={19} className="text-indigo-600" /><h3 className="font-semibold">Team access</h3></div>
-                    <p className="text-sm leading-6 text-slate-500">Permissions are applied from your assigned template. Ask an organisation owner to update your access if something is missing.</p>
-                    {isManager && <button onClick={() => setTab("members")} className="mt-4 text-sm font-semibold text-blue-700 hover:text-blue-800">Manage team members <span aria-hidden="true">→</span></button>}
+                    <div className="mb-4 flex items-center justify-between"><div><h3 className="font-semibold">Recent Activities</h3><p className="mt-1 text-xs text-slate-400">Latest leads in your access scope</p></div><Clock3 size={19} className="text-blue-600" /></div>
+                    <div className="space-y-3">
+                      {recentLeads.length ? recentLeads.map((lead) => (
+                        <div key={lead._id} className="flex items-start gap-3">
+                          <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600"><CirclePlus size={14} /></span>
+                          <div className="min-w-0 flex-1"><p className="truncate text-xs font-medium text-slate-700">New lead added: {lead.name}</p><p className="mt-1 text-[11px] text-slate-400">{formatTimeAgo(lead.createdAt)}</p></div>
+                        </div>
+                      )) : <p className="py-5 text-center text-sm text-slate-400">No recent leads yet.</p>}
+                    </div>
                   </section>
                 </div>
             </>
